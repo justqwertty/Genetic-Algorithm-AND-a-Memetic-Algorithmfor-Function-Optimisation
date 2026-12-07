@@ -19,7 +19,7 @@ def run(func, bounds, dim, params=None, callback=None):
 
     # check the inputs before doing any work
     low, high = bounds
-    if low >= high:
+    if np.any(np.asarray(low) >= np.asarray(high)):  # works for numbers or per-coordinate arrays
         raise ValueError(f"bounds must have low < high, got {bounds}")
     if not (pop_size >= 2 and pop_size % 2 == 0):
         raise ValueError(f"pop_size must be an even number >= 2, got {pop_size}")
