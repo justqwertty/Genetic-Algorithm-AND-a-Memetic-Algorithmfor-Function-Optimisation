@@ -7,7 +7,9 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 import numpy as np
 
 import csv
+import multiprocessing
 import os
+import queue
 import sys
 
 # lets the file run with the VS Code Run button (python src/simple_gui.py)
@@ -16,7 +18,7 @@ PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_DIR)
 
 from src.benchmarks import FUNCTIONS
-from src import ga, ma
+from src.gui_worker import run_algorithms
 
 # the results table is saved here, so it is still there after closing the app
 HISTORY_FILE = os.path.join(PROJECT_DIR, "gui_history.csv")
@@ -132,17 +134,38 @@ def run_clicked():
         messagebox.showerror("Error", "Dimension must be a whole number")
         return
 
-    func, bounds = FUNCTIONS[name]
     choice = algo_var.get()
 
-    # 2. run the chosen algorithm(s)
-    results = {}
-    if choice == "GA" or choice == "Both":
-        results["GA"] = ga.run(func, bounds, dim)
-    if choice == "MA" or choice == "Both":
-        results["MA"] = ma.run(func, bounds, dim)
+    # 2. start the chosen algorithm(s) in a separate process (see gui_worker.py),
+    #    so the window does not freeze while they run
+    current_run.update(name=name, dim=dim)
+    run_button.config(state="disabled")
+    output_label.config(text="Running...")
+    multiprocessing.Process(target=run_algorithms, daemon=True,
+                            args=(name, dim, choice, {}, messages, stop_event)).start()
 
+
+def check_messages():
+    # called every 100 ms: picks up the result when the worker process is done
+    try:
+        for _ in range(2000):  # read at most 2000 messages, so the window gets a turn
+            msg = messages.get_nowait()
+            if msg[0] == "finished":
+                run_button.config(state="normal")
+                show_results(current_run["name"], current_run["dim"], msg[1])
+            elif msg[0] == "error":
+                run_button.config(state="normal")
+                output_label.config(text="")
+                messagebox.showerror("Run failed", msg[1])
+            # "point" messages (progress) are ignored in the simple GUI
+    except queue.Empty:
+        pass
+    root.after(100, check_messages)
+
+
+def show_results(name, dim, results):
     # 3. show the output: graph + text
+    bounds = FUNCTIONS[name][1]
     optimum, x_coord = KNOWN_OPTIMA[name]
     ax.clear()
     ax.axhline(optimum if optimum > 0 else 1e-16, color="gray", linestyle="--",
@@ -167,79 +190,90 @@ def run_clicked():
 
 
 # window
-root = tk.Tk()
-root.title("SimpleGUI GA&MA")
-root.minsize(1400, 620)  # big enough for inputs, graph and table
+# only built when this file is run directly: the worker process re-imports
+# this file on Windows and must not open a second window
+if __name__ == "__main__":
+    multiprocessing.freeze_support()
+    root = tk.Tk()
+    root.title("SimpleGUI GA&MA")
+    root.minsize(1400, 620)  # big enough for inputs, graph and table
 
-# inputs (left side)
-left = tk.Frame(root, padx=10, pady=10)
-left.pack(side="left", fill="y")
+    # inputs (left side)
+    left = tk.Frame(root, padx=10, pady=10)
+    left.pack(side="left", fill="y")
 
-tk.Label(left, text="Function").pack()
-func_box = ttk.Combobox(left, values=list(FUNCTIONS), state="readonly")
-func_box.set("sphere")
-func_box.pack()
+    tk.Label(left, text="Function").pack()
+    func_box = ttk.Combobox(left, values=list(FUNCTIONS), state="readonly")
+    func_box.set("sphere")
+    func_box.pack()
 
-tk.Label(left, text="Dimension").pack()
-dim_box = tk.Entry(left)
-dim_box.insert(0, "10")
-dim_box.pack()
+    tk.Label(left, text="Dimension").pack()
+    dim_box = tk.Entry(left)
+    dim_box.insert(0, "10")
+    dim_box.pack()
 
-tk.Label(left, text="Algorithm").pack()
-algo_var = tk.StringVar(value="Both")
-for option in ["GA", "MA", "Both"]:
-    ttk.Radiobutton(left, text=option, variable=algo_var, value=option).pack()
+    tk.Label(left, text="Algorithm").pack()
+    algo_var = tk.StringVar(value="Both")
+    for option in ["GA", "MA", "Both"]:
+        ttk.Radiobutton(left, text=option, variable=algo_var, value=option).pack()
 
-tk.Button(left, text="Run", command=run_clicked).pack(pady=10)
+    run_button = tk.Button(left, text="Run", command=run_clicked)
+    run_button.pack(pady=10)
 
-output_label = tk.Label(left, text="", justify="left", anchor="nw",
-                        wraplength=220, width=32)
-output_label.pack(fill="x")
+    output_label = tk.Label(left, text="", justify="left", anchor="nw",
+                            wraplength=220, width=32)
+    output_label.pack(fill="x")
 
-# history table (right side)
-right = tk.Frame(root, padx=10, pady=10)
-right.pack(side="right", fill="y")
+    # history table (right side)
+    right = tk.Frame(root, padx=10, pady=10)
+    right.pack(side="right", fill="y")
 
-tk.Label(right, text="History").pack()
+    tk.Label(right, text="History").pack()
 
-controls = tk.Frame(right)
-controls.pack(fill="x", pady=5)
-tk.Label(controls, text="Function:").pack(side="left")
-filter_box = ttk.Combobox(controls, values=["All"] + list(FUNCTIONS),
-                          state="readonly", width=12)
-filter_box.set("All")
-filter_box.bind("<<ComboboxSelected>>", lambda event: refresh_table())
-filter_box.pack(side="left", padx=5)
-tk.Button(controls, text="Sort by dimension", command=sort_by_dimension).pack(side="left", padx=5)
-tk.Button(controls, text="Clear", command=clear_history).pack(side="left", padx=5)
+    controls = tk.Frame(right)
+    controls.pack(fill="x", pady=5)
+    tk.Label(controls, text="Function:").pack(side="left")
+    filter_box = ttk.Combobox(controls, values=["All"] + list(FUNCTIONS),
+                              state="readonly", width=12)
+    filter_box.set("All")
+    filter_box.bind("<<ComboboxSelected>>", lambda event: refresh_table())
+    filter_box.pack(side="left", padx=5)
+    tk.Button(controls, text="Sort by dimension", command=sort_by_dimension).pack(side="left", padx=5)
+    tk.Button(controls, text="Clear", command=clear_history).pack(side="left", padx=5)
 
-table_frame = tk.Frame(right)
-table_frame.pack(fill="both", expand=True)
-table = ttk.Treeview(table_frame, columns=COLUMNS, show="headings", height=25)
-headings = {"dimension": "Dimension", "function": "Function",
-            "ma_closeness": "MA closeness", "ga_closeness": "GA closeness",
-            "winner": "Winner"}
-widths = {"dimension": 75, "function": 85, "ma_closeness": 100,
-          "ga_closeness": 100, "winner": 60}
-for col in COLUMNS:
-    table.heading(col, text=headings[col])
-    table.column(col, width=widths[col], anchor="center")
-table.heading("dimension", command=sort_by_dimension)  # clicking the header sorts too
+    table_frame = tk.Frame(right)
+    table_frame.pack(fill="both", expand=True)
+    table = ttk.Treeview(table_frame, columns=COLUMNS, show="headings", height=25)
+    headings = {"dimension": "Dimension", "function": "Function",
+                "ma_closeness": "MA closeness", "ga_closeness": "GA closeness",
+                "winner": "Winner"}
+    widths = {"dimension": 75, "function": 85, "ma_closeness": 100,
+              "ga_closeness": 100, "winner": 60}
+    for col in COLUMNS:
+        table.heading(col, text=headings[col])
+        table.column(col, width=widths[col], anchor="center")
+    table.heading("dimension", command=sort_by_dimension)  # clicking the header sorts too
 
-scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=table.yview)
-table.configure(yscrollcommand=scrollbar.set)
-scrollbar.pack(side="right", fill="y")
-table.pack(side="left", fill="both", expand=True)
+    scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=table.yview)
+    table.configure(yscrollcommand=scrollbar.set)
+    scrollbar.pack(side="right", fill="y")
+    table.pack(side="left", fill="both", expand=True)
 
-# graph (middle, takes the remaining space)
-fig = Figure(figsize=(6, 4))
-ax = fig.add_subplot(111)
-canvas = FigureCanvasTkAgg(fig, master=root)
-canvas.get_tk_widget().pack(side="left", fill="both", expand=True)
+    # graph (middle, takes the remaining space)
+    fig = Figure(figsize=(6, 4))
+    ax = fig.add_subplot(111)
+    canvas = FigureCanvasTkAgg(fig, master=root)
+    canvas.get_tk_widget().pack(side="left", fill="both", expand=True)
 
-# load saved results from last time
-history = load_history()
-sort_order = None
-refresh_table()
+    # load saved results from last time
+    history = load_history()
+    sort_order = None
+    refresh_table()
 
-root.mainloop()
+    # talking to the worker process
+    messages = multiprocessing.Queue()
+    stop_event = multiprocessing.Event()  # needed by the worker, not used here
+    current_run = {}
+    root.after(100, check_messages)
+
+    root.mainloop()
