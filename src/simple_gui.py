@@ -17,36 +17,21 @@ import sys
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_DIR)
 
-from src.benchmarks import FUNCTIONS
-from src.gui_worker import run_algorithms
+from src.benchmarks import get_f_opt
+from src.gui_worker import (FUNCTION_NAMES, closeness_percent, fix_dim,
+                             optimum_text, run_algorithms)
 
 # the results table is saved here, so it is still there after closing the app
 HISTORY_FILE = os.path.join(PROJECT_DIR, "gui_history.csv")
 COLUMNS = ["dimension", "function", "ma_closeness", "ga_closeness", "winner"]
 
-# known global minimum of each function (value, and where it is)
+# known optima, bounds and the closeness % come from gui_worker.py / benchmarks.py
 # source: https://www.sfu.ca/~ssurjano/optimization.html
-# (best value f*, the value of every coordinate of x*)
-KNOWN_OPTIMA = {
-    "sphere": (0.0, 0.0),
-    "rastrigin": (0.0, 0.0),
-    "ackley": (0.0, 0.0),
-    "rosenbrock": (0.0, 1.0),
-    "griewank": (0.0, 0.0),
-    "schwefel": (0.0, 420.9687),
-}
 
 
-def closeness_percent(best_x, optimum_coord, bounds):
-    # how close the found point is to the known optimum point x*
-    # 100% = exactly on x*, 0% = as far away as the search space allows
-    x = np.asarray(best_x)
-    x_star = np.full(len(x), optimum_coord)
-    distance = np.linalg.norm(x - x_star)
-    low, high = bounds
-    farthest = max(abs(high - optimum_coord), abs(low - optimum_coord))
-    max_distance = farthest * np.sqrt(len(x))
-    return max(0.0, (1 - distance / max_distance) * 100)
+def closeness_text(best_x, name):
+    percent = closeness_percent(best_x, name)
+    return "n/a" if percent is None else f"{percent:.4f}%"
 
 
 # ---------- history (save / load) ----------
@@ -95,13 +80,11 @@ def clear_history():
 
 
 def add_to_history(name, dim, results):
-    _, x_coord = KNOWN_OPTIMA[name]
-    bounds = FUNCTIONS[name][1]
     closeness = {}
     for label in ("MA", "GA"):
         if label in results:
             r = results[label]
-            closeness[label] = f"{closeness_percent(r['best_x'], x_coord, bounds):.4f}%"
+            closeness[label] = closeness_text(r['best_x'], name)
         else:
             closeness[label] = "-"
 
@@ -134,6 +117,15 @@ def run_clicked():
         messagebox.showerror("Error", "Dimension must be a whole number")
         return
 
+    if dim < 1:
+        messagebox.showerror("Error", "Dimension must be at least 1")
+        return
+    dim, note = fix_dim(name, dim)
+    if note:
+        messagebox.showinfo("Dimension changed", note)
+        dim_box.delete(0, "end")
+        dim_box.insert(0, str(dim))
+
     choice = algo_var.get()
 
     # 2. start the chosen algorithm(s) in a separate process (see gui_worker.py),
@@ -165,22 +157,27 @@ def check_messages():
 
 def show_results(name, dim, results):
     # 3. show the output: graph + text
-    bounds = FUNCTIONS[name][1]
-    optimum, x_coord = KNOWN_OPTIMA[name]
+    optimum = get_f_opt(name, dim)
     ax.clear()
-    ax.axhline(optimum if optimum > 0 else 1e-16, color="gray", linestyle="--",
-               label=f"Known optimum ({optimum})")
-    text = f"Known optimum: f = {optimum}\nat x = ({x_coord}, ..., {x_coord})\n\n"
+    text = optimum_text(name, dim).replace(" at x", "\nat x") + "\n\n"
     for label, result in results.items():
-        ax.plot(result["history"], label=label)
-        percent = closeness_percent(result["best_x"], x_coord, bounds)
+        history_f = np.asarray(result["history"], float)
+        if optimum is not None:
+            # plot the error f - f*, so functions with a negative optimum fit a log scale
+            ax.plot(np.maximum(history_f - optimum, 1e-16), label=label)
+        else:
+            ax.plot(history_f, label=label)
+        error = "unknown" if optimum is None else f"{result['best_f'] - optimum:.3e}"
         text += (f"{label} best: {result['best_f']:.3e}\n"
-                 f"{label} error: {result['best_f'] - optimum:.3e}\n"
-                 f"{label} closeness: {percent:.4f}%\n\n")
+                 f"{label} error: {error}\n"
+                 f"{label} closeness: {closeness_text(result['best_x'], name)}\n\n")
 
-    ax.set_yscale("log")
+    if optimum is not None:
+        ax.set_yscale("log")
+        ax.set_ylabel("Error  f - f*")
+    else:
+        ax.set_ylabel("Best fitness (optimum unknown)")
     ax.set_xlabel("Generation")
-    ax.set_ylabel("Best fitness")
     ax.legend()
     canvas.draw()
     output_label.config(text=text)
@@ -203,7 +200,7 @@ if __name__ == "__main__":
     left.pack(side="left", fill="y")
 
     tk.Label(left, text="Function").pack()
-    func_box = ttk.Combobox(left, values=list(FUNCTIONS), state="readonly")
+    func_box = ttk.Combobox(left, values=FUNCTION_NAMES, state="readonly", height=20)
     func_box.set("sphere")
     func_box.pack()
 
@@ -233,7 +230,7 @@ if __name__ == "__main__":
     controls = tk.Frame(right)
     controls.pack(fill="x", pady=5)
     tk.Label(controls, text="Function:").pack(side="left")
-    filter_box = ttk.Combobox(controls, values=["All"] + list(FUNCTIONS),
+    filter_box = ttk.Combobox(controls, values=["All"] + FUNCTION_NAMES,
                               state="readonly", width=12)
     filter_box.set("All")
     filter_box.bind("<<ComboboxSelected>>", lambda event: refresh_table())

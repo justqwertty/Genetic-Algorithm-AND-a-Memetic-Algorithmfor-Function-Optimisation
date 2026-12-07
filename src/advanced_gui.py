@@ -16,8 +16,9 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_DIR)
 
-from src.benchmarks import FUNCTIONS
-from src.gui_worker import run_algorithms
+from src.benchmarks import BENCHMARKS, get_bounds, get_f_opt, get_x_opt
+from src.gui_worker import (FUNCTION_NAMES, closeness_percent, fix_dim,
+                             optimum_text, run_algorithms)
 
 # the results table is saved here, so it is still there after closing the app
 HISTORY_FILE = os.path.join(PROJECT_DIR, "advanced_gui_history.csv")
@@ -74,17 +75,19 @@ FUNCTION_INFO = {
                  "near the edge of the search space.",
     },
 }
-OPTIMUM_F = 0.0  # every function above has a minimum value of 0
+# short description for every function without its own entry above, by SFU category
+CATEGORY_ABOUT = {
+    "Many Local Minima": "Many local minima: easy to get stuck before reaching the best one.",
+    "Bowl-Shaped": "Bowl-shaped: one smooth minimum, no local minima.",
+    "Plate-Shaped": "Plate-shaped: very flat, so the slope gives little guidance.",
+    "Valley-Shaped": "Valley-shaped: easy to find the valley, hard to follow it to the minimum.",
+    "Steep Ridges/Drops": "Steep ridges or drops: the minimum sits in a small, sharp region.",
+    "Other": "Other shape (see the SFU page for its picture and formula).",
+}
 
 
-def closeness_percent(best_x, optimum_coord, bounds):
-    # how close the found point is to the known optimum point x*
-    # 100% = exactly on x*, 0% = as far away as the search space allows
-    x = np.asarray(best_x)
-    distance = np.linalg.norm(x - optimum_coord)
-    low, high = bounds
-    farthest = max(abs(high - optimum_coord), abs(low - optimum_coord))
-    return max(0.0, (1 - distance / (farthest * np.sqrt(len(x)))) * 100)
+def closeness_text(percent):
+    return "n/a" if percent is None else f"{percent:.4f}%"
 
 
 # ---------- history (save / load) ----------
@@ -108,28 +111,76 @@ def write_csv(path, rows):
 
 def show_function(event=None):
     name = func_box.get()
-    info = FUNCTION_INFO[name]
-    func, (low, high) = FUNCTIONS[name]
-    xo = info["optimum_x"]
+    b = BENCHMARKS[name]
+    info = FUNCTION_INFO.get(name, {})
+    func = b["func"]
+    # the picture is drawn in the function's own size, or d = 2 for scalable ones;
+    # for d > 2 only x1 and x2 change and the other coordinates stay at x*
+    d_pic = b["dim"] or fix_dim(name, 2)[0]       # Powell's smallest size is 4
+    low, high = get_bounds(name, d_pic)
+    x_star = get_x_opt(name, d_pic)
+    f_star = get_f_opt(name, d_pic)
+    base = x_star if x_star is not None else (low + high) / 2
 
     func_fig.clear()
 
     # formula and facts at the top
-    func_fig.text(0.5, 0.98, name.capitalize(), ha="center", va="top",
-                  fontsize=14, weight="bold")
-    func_fig.text(0.5, 0.86, info["formula"], ha="center", va="center", fontsize=12)
-    func_fig.text(0.5, 0.77,
-                  f"Search range: x_i in [{low}, {high}]     "
-                  f"Global minimum: f(x*) = {OPTIMUM_F} at x* = ({xo}, ..., {xo})",
-                  ha="center", fontsize=9)
-    func_fig.text(0.5, 0.735, info["about"], ha="center", fontsize=9, style="italic")
-    func_fig.text(0.5, 0.70, "(picture shown for d = 2)", ha="center", fontsize=8, color="gray")
+    title = f"{name}   ({b['category']})"
+    func_fig.text(0.5, 0.98, title, ha="center", va="top", fontsize=14, weight="bold")
+    if "formula" in info:
+        func_fig.text(0.5, 0.86, info["formula"], ha="center", va="center", fontsize=12)
+    else:
+        func_fig.text(0.5, 0.86, "Formula: see sfu.ca/~ssurjano/" , ha="center", va="center",
+                      fontsize=10, color="gray")
+    size = f"d = {b['dim']} only" if b["dim"] else "any d"
+    rng = (f"[{low[0]:g}, {high[0]:g}]" if np.allclose(low, low[0]) and np.allclose(high, high[0])
+           else ", ".join(f"x{i+1} in [{l:g}, {h:g}]" for i, (l, h) in enumerate(zip(low, high))))
+    func_fig.text(0.5, 0.77, f"Search range: {rng}     Size: {size}     "
+                  + optimum_text(name, d_pic), ha="center", fontsize=8)
+    func_fig.text(0.5, 0.735, info.get("about", CATEGORY_ABOUT[b["category"]]),
+                  ha="center", fontsize=9, style="italic")
+    if d_pic > 2:
+        pic_note = f"(slice through x*: only x1 and x2 change, the other {d_pic - 2} stay at x*)"
+    elif b["dim"] is None:
+        pic_note = "(picture shown for d = 2)"
+    else:
+        pic_note = ""
+    func_fig.text(0.5, 0.70, pic_note, ha="center", fontsize=8, color="gray")
 
-    # 3D surface of the 2-dimensional version
-    grid = np.linspace(low, high, 80)
-    X, Y = np.meshgrid(grid, grid)
-    Z = np.array([[func(np.array([a, b])) for a, b in zip(row_x, row_y)]
-                  for row_x, row_y in zip(X, Y)])
+    styles = {"GA": dict(s=160, facecolors="none", edgecolors="blue", linewidths=2, zorder=3),
+              "MA": dict(s=60, color="orange", edgecolor="black", zorder=4)}
+    show_points = selected_test.get("function") == name
+
+    if d_pic == 1:
+        # 1-D function: a plain curve
+        xs = np.linspace(low[0], high[0], 600)
+        ax = func_fig.add_axes([0.08, 0.1, 0.62, 0.55])
+        ax.plot(xs, [func(np.array([v])) for v in xs], color="tab:green")
+        ax.set_xlabel("x")
+        ax.set_ylabel("f(x)")
+        if x_star is not None:
+            ax.scatter([x_star[0]], [f_star], color="red", s=60, marker="*", zorder=5,
+                       label="Global minimum")
+        if show_points:
+            for label in ("GA", "MA"):
+                saved = selected_test.get(f"{label.lower()}_x", "")
+                if saved:
+                    px = float(saved.split(";")[0])
+                    ax.scatter([px], [func(np.array([px]))], label=f"{label} best ({px:.4g})",
+                               **styles[label])
+        ax.legend(loc="upper left", bbox_to_anchor=(1.03, 1.0), fontsize=8)
+        func_canvas.draw()
+        return
+
+    def f2(a, c):
+        x = base.copy()
+        x[0], x[1] = a, c
+        return func(x)
+
+    gx = np.linspace(low[0], high[0], 80)
+    gy = np.linspace(low[1], high[1], 80)
+    X, Y = np.meshgrid(gx, gy)
+    Z = np.array([[f2(a, c) for a, c in zip(row_x, row_y)] for row_x, row_y in zip(X, Y)])
     ax3d = func_fig.add_axes([0.0, 0.0, 0.52, 0.66], projection="3d")
     ax3d.plot_surface(X, Y, Z, cmap="viridis", linewidth=0, alpha=0.9)
     ax3d.set_xlabel("x1")
@@ -143,19 +194,19 @@ def show_function(event=None):
     ax2d.set_ylabel("x2")
     ax2d.set_title("Seen from above", fontsize=9)
 
-    ax3d.scatter([xo], [xo], [OPTIMUM_F], color="red", s=40)
-    ax2d.scatter([xo], [xo], color="red", s=40, marker="*", zorder=5, label="Global minimum")
+    if x_star is not None:
+        ax3d.scatter([x_star[0]], [x_star[1]], [f2(x_star[0], x_star[1])], color="red", s=40)
+        ax2d.scatter([x_star[0]], [x_star[1]], color="red", s=40, marker="*", zorder=5,
+                     label="Global minimum")
 
     # points of the selected test (from the history table), if any.
     # GA is a hollow ring and MA a smaller dot, so all stay visible when they overlap
-    styles = {"GA": dict(s=160, facecolors="none", edgecolors="blue", linewidths=2, zorder=3),
-              "MA": dict(s=60, color="orange", edgecolor="black", zorder=4)}
-    if selected_test.get("function") == name:
+    if show_points:
         for label in ("GA", "MA"):
             saved = selected_test.get(f"{label.lower()}_x", "")
             if saved:
                 px, py = (float(v) for v in saved.split(";"))
-                pz = func(np.array([px, py]))
+                pz = f2(px, py)
                 ax3d.scatter([px], [py], [pz], depthshade=False, **styles[label])
                 ax2d.scatter([px], [py], label=f"{label} best\n({px:.3g}, {py:.3g})",
                              **styles[label])
@@ -194,9 +245,19 @@ def read_inputs():
         messagebox.showerror("Input error", "Check the numbers: dimension, population, "
                              "evaluations and seed must be whole numbers.")
         return None
-    if dim < 1 or (name == "rosenbrock" and dim < 2):
-        messagebox.showerror("Input error", "Dimension must be at least 1 (2 for Rosenbrock).")
+    if dim < 1:
+        messagebox.showerror("Input error", "Dimension must be at least 1.")
         return None
+    new_dim, note = fix_dim(name, dim)
+    if note:
+        messagebox.showinfo("Dimension changed", note)
+        dim_box.delete(0, "end")
+        dim_box.insert(0, str(new_dim))
+        dim = new_dim
+        if not mut_text:
+            params["mutation_rate"] = 1 / dim
+        if not evals_text:
+            params["max_evals"] = 10000 * dim
     if pop < 2 or pop % 2 != 0:
         messagebox.showerror("Input error", "Population must be an even number, at least 2.")
         return None
@@ -215,10 +276,14 @@ def run_clicked():
     live_data.clear()
     live_lines.clear()
     conv_ax.clear()
-    conv_ax.axhline(1e-16, color="gray", linestyle="--", label="Known optimum (0)")
-    conv_ax.set_yscale("log")
+    f_opt = get_f_opt(name, dim)
+    if f_opt is not None:
+        # error f - f* on a log scale (works for negative optima too)
+        conv_ax.set_yscale("log")
+        conv_ax.set_ylabel("Error  f - f*")
+    else:
+        conv_ax.set_ylabel("Best fitness (optimum unknown)")
     conv_ax.set_xlabel("Generation")
-    conv_ax.set_ylabel("Best fitness")
     conv_ax.set_title(f"{name}, d = {dim}")
     for label in (["GA", "MA"] if choice == "Both" else [choice]):
         live_data[label] = ([], [])
@@ -232,7 +297,7 @@ def run_clicked():
     progress["maximum"] = gens_per_algo * len(live_data)
     progress["value"] = 0
 
-    current_run.update(name=name, dim=dim, seed=params["seed"],
+    current_run.update(name=name, dim=dim, seed=params["seed"], f_opt=f_opt,
                        crossover=params["crossover"], mutation=params["mutation"],
                        mutation_rate=params["mutation_rate"])
     stop_event.clear()
@@ -260,7 +325,8 @@ def check_messages():
                 _, label, gen, best = msg
                 xs, ys = live_data[label]
                 xs.append(gen)
-                ys.append(max(best, 1e-16))  # log scale cannot show 0
+                f_opt = current_run.get("f_opt")
+                ys.append(best if f_opt is None else max(best - f_opt, 1e-16))  # log cannot show 0
                 changed = True
             elif msg[0] in ("finished", "stopped"):
                 run_finished(msg[1], stopped=(msg[0] == "stopped"))
@@ -288,15 +354,13 @@ def run_finished(results, stopped):
     stop_button.config(state="disabled")
     progress["value"] = progress["maximum"]
     name, dim = current_run["name"], current_run["dim"]
-    bounds = FUNCTIONS[name][1]
-    xo = FUNCTION_INFO[name]["optimum_x"]
 
     if stopped:
         status_label.config(text="Stopped (not saved to the table)")
         return
     status_label.config(text="Done")
 
-    text = f"Known optimum: f = {OPTIMUM_F} at x = ({xo}, ..., {xo})\n\n"
+    text = optimum_text(name, dim) + "\n\n"
     row = {"dimension": dim, "function": name, "seed": current_run["seed"],
            "crossover": current_run["crossover"], "mutation": current_run["mutation"],
            "mutation_rate": f"{current_run['mutation_rate']:.4g}"}
@@ -304,15 +368,15 @@ def run_finished(results, stopped):
         key = label.lower()
         if label in results:
             r = results[label]
-            percent = closeness_percent(r["best_x"], xo, bounds)
+            percent = closeness_text(closeness_percent(r["best_x"], name))
             text += (f"{label} best: {r['best_f']:.3e}\n"
-                     f"{label} closeness: {percent:.4f}%\n"
+                     f"{label} closeness: {percent}\n"
                      f"{label} time: {r['time_s']:.2f}s, evals: {r['evals']}\n\n")
             row[f"{key}_best"] = f"{r['best_f']:.3e}"
-            row[f"{key}_closeness"] = f"{percent:.4f}%"
+            row[f"{key}_closeness"] = percent
             row[f"{key}_time"] = f"{r['time_s']:.2f}"
             x = r["best_x"]
-            x2 = x[1] if len(x) > 1 else xo  # 1-D runs have no x2
+            x2 = x[1] if len(x) > 1 else 0.0  # 1-D runs have no x2
             row[f"{key}_x"] = f"{x[0]};{x2}"
         else:
             row[f"{key}_best"] = row[f"{key}_closeness"] = row[f"{key}_time"] = "-"
@@ -435,7 +499,9 @@ if __name__ == "__main__":
         return box
 
 
-    func_box = add_choice("Function", list(FUNCTIONS))
+    func_box = add_choice("Function", FUNCTION_NAMES)
+    func_box.config(height=20)
+    func_box.set("sphere")
     func_box.bind("<<ComboboxSelected>>", function_changed)
     dim_box = add_entry("Dimension", "10")
     pop_box = add_entry("Population (even)", "100")
@@ -491,7 +557,7 @@ if __name__ == "__main__":
     controls = tk.Frame(right)
     controls.pack(fill="x", pady=(8, 3))
     tk.Label(controls, text="History   Function:").pack(side="left")
-    filter_box = ttk.Combobox(controls, values=["All"] + list(FUNCTIONS), state="readonly", width=12)
+    filter_box = ttk.Combobox(controls, values=["All"] + FUNCTION_NAMES, state="readonly", width=16)
     filter_box.set("All")
     filter_box.bind("<<ComboboxSelected>>", lambda event: refresh_table())
     filter_box.pack(side="left", padx=5)
