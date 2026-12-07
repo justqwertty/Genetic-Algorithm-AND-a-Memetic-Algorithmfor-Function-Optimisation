@@ -4,6 +4,8 @@ from tkinter import ttk, messagebox
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
+import numpy as np
+
 import csv
 import os
 import sys
@@ -22,22 +24,27 @@ COLUMNS = ["dimension", "function", "ma_closeness", "ga_closeness", "winner"]
 
 # known global minimum of each function (value, and where it is)
 # source: https://www.sfu.ca/~ssurjano/optimization.html
+# (best value f*, the value of every coordinate of x*)
 KNOWN_OPTIMA = {
-    "sphere": (0.0, "x = (0, ..., 0)"),
-    "rastrigin": (0.0, "x = (0, ..., 0)"),
-    "ackley": (0.0, "x = (0, ..., 0)"),
-    "rosenbrock": (0.0, "x = (1, ..., 1)"),
-    "griewank": (0.0, "x = (0, ..., 0)"),
-    "schwefel": (0.0, "x = (420.9687, ..., 420.9687)"),
+    "sphere": (0.0, 0.0),
+    "rastrigin": (0.0, 0.0),
+    "ackley": (0.0, 0.0),
+    "rosenbrock": (0.0, 1.0),
+    "griewank": (0.0, 0.0),
+    "schwefel": (0.0, 420.9687),
 }
 
 
-def closeness_percent(start, best, optimum):
-    # how much of the gap between the starting value and the optimum was closed
-    gap = start - optimum
-    if gap <= 0:
-        return 100.0
-    return max(0.0, (1 - (best - optimum) / gap) * 100)
+def closeness_percent(best_x, optimum_coord, bounds):
+    # how close the found point is to the known optimum point x*
+    # 100% = exactly on x*, 0% = as far away as the search space allows
+    x = np.asarray(best_x)
+    x_star = np.full(len(x), optimum_coord)
+    distance = np.linalg.norm(x - x_star)
+    low, high = bounds
+    farthest = max(abs(high - optimum_coord), abs(low - optimum_coord))
+    max_distance = farthest * np.sqrt(len(x))
+    return max(0.0, (1 - distance / max_distance) * 100)
 
 
 # ---------- history (save / load) ----------
@@ -85,12 +92,14 @@ def clear_history():
         refresh_table()
 
 
-def add_to_history(name, dim, results, optimum):
+def add_to_history(name, dim, results):
+    _, x_coord = KNOWN_OPTIMA[name]
+    bounds = FUNCTIONS[name][1]
     closeness = {}
     for label in ("MA", "GA"):
         if label in results:
             r = results[label]
-            closeness[label] = f"{closeness_percent(r['history'][0], r['best_f'], optimum):.6f}%"
+            closeness[label] = f"{closeness_percent(r['best_x'], x_coord, bounds):.4f}%"
         else:
             closeness[label] = "-"
 
@@ -134,14 +143,14 @@ def run_clicked():
         results["MA"] = ma.run(func, bounds, dim)
 
     # 3. show the output: graph + text
-    optimum, where = KNOWN_OPTIMA[name]
+    optimum, x_coord = KNOWN_OPTIMA[name]
     ax.clear()
     ax.axhline(optimum if optimum > 0 else 1e-16, color="gray", linestyle="--",
                label=f"Known optimum ({optimum})")
-    text = f"Known optimum: f = {optimum}\nat {where}\n\n"
+    text = f"Known optimum: f = {optimum}\nat x = ({x_coord}, ..., {x_coord})\n\n"
     for label, result in results.items():
         ax.plot(result["history"], label=label)
-        percent = closeness_percent(result["history"][0], result["best_f"], optimum)
+        percent = closeness_percent(result["best_x"], x_coord, bounds)
         text += (f"{label} best: {result['best_f']:.3e}\n"
                  f"{label} error: {result['best_f'] - optimum:.3e}\n"
                  f"{label} closeness: {percent:.4f}%\n\n")
@@ -154,7 +163,7 @@ def run_clicked():
     output_label.config(text=text)
 
     # 4. add a row to the history table
-    add_to_history(name, dim, results, optimum)
+    add_to_history(name, dim, results)
 
 
 # window
