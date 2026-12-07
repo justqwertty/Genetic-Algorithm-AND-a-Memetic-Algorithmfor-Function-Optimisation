@@ -128,16 +128,17 @@ def show_function(event=None):
     title = f"{name}   ({b['category']})"
     func_fig.text(0.5, 0.98, title, ha="center", va="top", fontsize=14, weight="bold")
     if "formula" in info:
-        func_fig.text(0.5, 0.86, info["formula"], ha="center", va="center", fontsize=12)
+        func_fig.text(0.5, 0.875, info["formula"], ha="center", va="center", fontsize=12)
     else:
-        func_fig.text(0.5, 0.86, "Formula: see sfu.ca/~ssurjano/" , ha="center", va="center",
+        func_fig.text(0.5, 0.875, "Formula: see sfu.ca/~ssurjano/" , ha="center", va="center",
                       fontsize=10, color="gray")
     size = f"d = {b['dim']} only" if b["dim"] else "any d"
     rng = (f"[{low[0]:g}, {high[0]:g}]" if np.allclose(low, low[0]) and np.allclose(high, high[0])
            else ", ".join(f"x{i+1} in [{l:g}, {h:g}]" for i, (l, h) in enumerate(zip(low, high))))
-    func_fig.text(0.5, 0.77, f"Search range: {rng}     Size: {size}     "
-                  + optimum_text(name, d_pic), ha="center", fontsize=8)
-    func_fig.text(0.5, 0.735, info.get("about", CATEGORY_ABOUT[b["category"]]),
+    # range and optimum on separate lines, so long ones (e.g. Hartmann 6-D) fit the window
+    func_fig.text(0.5, 0.785, f"Search range: {rng}     Size: {size}", ha="center", fontsize=8)
+    func_fig.text(0.5, 0.76, optimum_text(name, d_pic), ha="center", fontsize=8, wrap=True)
+    func_fig.text(0.5, 0.728, info.get("about", CATEGORY_ABOUT[b["category"]]),
                   ha="center", fontsize=9, style="italic")
     if d_pic > 2:
         pic_note = f"(slice through x*: only x1 and x2 change, the other {d_pic - 2} stay at x*)"
@@ -145,7 +146,7 @@ def show_function(event=None):
         pic_note = "(picture shown for d = 2)"
     else:
         pic_note = ""
-    func_fig.text(0.5, 0.70, pic_note, ha="center", fontsize=8, color="gray")
+    func_fig.text(0.5, 0.697, pic_note, ha="center", fontsize=8, color="gray")
 
     styles = {"GA": dict(s=160, facecolors="none", edgecolors="blue", linewidths=2, zorder=3),
               "MA": dict(s=60, color="orange", edgecolor="black", zorder=4)}
