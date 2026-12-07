@@ -3,3 +3,7 @@ results_a/
 
 # saved results table from the GUI
 gui_history.csv
+advanced_gui_history.csv
+
+# personal notes folder
+claude stuff/
