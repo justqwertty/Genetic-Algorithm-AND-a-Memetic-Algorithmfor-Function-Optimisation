@@ -106,5 +106,6 @@ python src/advanced_gui.py
 Both GUIs offer all 47 SFU functions. The dimension is adjusted automatically for fixed-size functions (and Powell), and graphs show the error f − f* on a log scale.
 
 ## Use of AI
+The advanced GUI, the 47 SFU benchmark implementations and their tests, the parallel experiment runner and the analysis script were produced with AI assistance (Claude), as permitted by the TA. See the report's AI-use appendix.
 
-The simple GUI was written by the student with AI guidance. The advanced GUI, the 47 SFU benchmark implementations and their tests, the parallel experiment runner and the analysis script were produced with AI assistance (Claude), as permitted by the TA. See the report's AI-use appendix.
+Note that we thought it would be best to get an idea of how GUI's work then made it work(our simple gui) and just used Claude to make adding all the functions faster with additional settings but it could have all been done by hand
