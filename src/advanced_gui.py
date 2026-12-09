@@ -282,6 +282,9 @@ def run_clicked():
         # error f - f* on a log scale (works for negative optima too)
         conv_ax.set_yscale("log")
         conv_ax.set_ylabel("Error  f - f*")
+        # reaching the optimum = error 0; a log scale cannot show 0, so the line sits at 1e-16
+        conv_ax.axhline(1e-16, color="gray", linestyle="--",
+                        label=f"Known optimum (f* = {f_opt:.6g})")
     else:
         conv_ax.set_ylabel("Best fitness (optimum unknown)")
     conv_ax.set_xlabel("Generation")

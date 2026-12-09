@@ -175,6 +175,8 @@ def show_results(name, dim, results):
     if optimum is not None:
         ax.set_yscale("log")
         ax.set_ylabel("Error  f - f*")
+        # reaching the optimum = error 0; a log scale cannot show 0, so the line sits at 1e-16
+        ax.axhline(1e-16, color="gray", linestyle="--", label=f"Known optimum (f* = {optimum:.6g})")
     else:
         ax.set_ylabel("Best fitness (optimum unknown)")
     ax.set_xlabel("Generation")
