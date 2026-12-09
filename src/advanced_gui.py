@@ -90,7 +90,7 @@ def closeness_text(percent):
     return "n/a" if percent is None else f"{percent:.4f}%"
 
 
-# ---------- history (save / load) ----------
+#  history (save / load) 
 
 def load_history():
     if not os.path.exists(HISTORY_FILE):
@@ -221,7 +221,7 @@ def show_function(event=None):
     func_canvas.draw()
 
 
-# ---------- running in the background (so the window does not freeze) ----------
+#  running in the background (so the window does not freeze) 
 # the algorithm runs in another process (see gui_worker.py) and sends its
 # progress back through a queue that the window checks every 100 ms
 
@@ -398,7 +398,7 @@ def run_finished(results, stopped):
     show_test(row)  # mark the new results on the function picture
 
 
-# ---------- table ----------
+#  table 
 
 def refresh_table():
     table.delete(*table.get_children())
@@ -472,7 +472,7 @@ def export_table():
         messagebox.showinfo("Exported", f"Saved {len(history)} rows to\n{path}")
 
 
-# =================== window ===================
+#  window
 # the window is only built when this file is run directly. The worker process
 # re-imports this file on Windows, and must not open a second window.
 if __name__ == "__main__":
@@ -535,7 +535,7 @@ if __name__ == "__main__":
     output_label = tk.Label(left, text="", justify="left", anchor="nw", wraplength=230, width=34)
     output_label.pack(fill="x", pady=5)
 
-    # ----- right side: tabs on top, table below -----
+    #  right side: tabs on top, table below
     right = tk.Frame(root, padx=5, pady=5)
     right.pack(side="left", fill="both", expand=True)
 
@@ -590,7 +590,7 @@ if __name__ == "__main__":
     x_scroll.pack(side="bottom", fill="x")
     table.pack(side="left", fill="both", expand=True)
 
-    # ----- start-up -----
+    #  start-up 
     messages = multiprocessing.Queue()
     stop_event = multiprocessing.Event()
     live_data, live_lines = {}, {}
