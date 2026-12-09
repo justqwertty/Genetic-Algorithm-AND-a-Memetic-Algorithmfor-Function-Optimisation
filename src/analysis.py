@@ -65,7 +65,7 @@ def compare(ga_rows, ma_rows):
     m = np.array([fnum(ma_rows[i]["best_f"]) for i in runs])
     diff = g - m
     scale = max(1.0, np.abs(np.concatenate([g, m])).max())
-    if np.all(np.abs(diff) <= 1e-10 * scale):              # identical results
+    if np.all(np.abs(diff) <= 1e-10 * scale):              #for identical results
         return 1.0, "="
     try:
         p = wilcoxon(g, m).pvalue
