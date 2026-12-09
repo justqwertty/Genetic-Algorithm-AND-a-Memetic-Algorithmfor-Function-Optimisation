@@ -1,5 +1,5 @@
 # Genetic Algorithm (GA) and Memetic Algorithm (MA) for Function Optimisation
-
+https://github.com/justqwertty/Genetic-Algorithm-AND-a-Memetic-Algorithmfor-Function-Optimisation
 ## Introduction
 
 This project compares two evolutionary methods for finding the minimum of a mathematical function:
